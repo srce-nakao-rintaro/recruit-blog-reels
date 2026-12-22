@@ -1,0 +1,26 @@
+name: Instagramトークンの更新
+
+# 60日で切れるトークンを毎月1日・15日に延長する
+on:
+  schedule:
+    - cron: "0 0 1,15 * *"
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 延長
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          res=$(curl -sf "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${IG_ACCESS_TOKEN}") || { echo "::error::トークンの延長に失敗。期限切れの可能性があるので作り直してください"; exit 1; }
+          new=$(echo "$res" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["access_token"])')
+          days=$(echo "$res" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["expires_in"]//86400)')
+          echo "::add-mask::$new"
+          echo "延長しました（残り約${days}日）"
+          if [ -n "$GH_TOKEN" ] && [ "$new" != "$IG_ACCESS_TOKEN" ]; then
+            gh secret set IG_ACCESS_TOKEN --body "$new" --repo "$GITHUB_REPOSITORY"
+            echo "新しいトークンをSecretsに保存しました"
+          fi
